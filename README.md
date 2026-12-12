@@ -87,7 +87,7 @@ tools/GenerateIcon.ps1        生成多尺寸 app.ico
 
 - 仅在开发者本机完成构建、发布与冒烟验证；真实 Windows Hello 交互、修改 PIN 后再次验证、在未安装 .NET 的机器上运行、跨电脑导入等，需要人工验收
 - 单实例保护只防止本机同一用户会话重复打开密码库，不能防御内存读取、进程注入、录屏或管理员级工具
-- .NET 中字符串无法可靠擦除；程序只对密钥、JSON 载荷等 `byte[]` 调用 `CryptographicOperations.ZeroMemory`，无法保证托管字符串立即从内存消失
+- .NET 中字符串无法可靠擦除；程序对派生密钥、JSON 载荷、DPAPI 加解密的明文 `byte[]`、认证失败的解密缓冲区调用 `CryptographicOperations.ZeroMemory`，但无法保证托管字符串立即从内存消失
 - 本机 `passwords.db` 仍由 DPAPI（CurrentUser）保护，换 Windows 用户或换电脑后需通过 `.vault` 备份恢复
 - 导入会替换整个密码库，覆盖前自动在同目录生成 `passwords.db.<时间戳>.bak`
 - 旧版 `HBTV` / `.hbtvault` 备份不再支持导入，会提示用新版重新导出

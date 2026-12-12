@@ -118,11 +118,13 @@ namespace LocalPasswordVault.Services
 
             var key = DeriveKey(masterPassword, salt, (int)iterations);
             var plaintext = new byte[cipherLength];
+            var decrypted = false;
 
             try
             {
                 using var aes = new AesGcm(key, TagLength);
                 aes.Decrypt(nonce, cipher, tag, plaintext, header);
+                decrypted = true;
                 return plaintext;
             }
             catch (CryptographicException)
@@ -133,6 +135,11 @@ namespace LocalPasswordVault.Services
             finally
             {
                 CryptographicOperations.ZeroMemory(key);
+                // 认证失败时明文缓冲区可能残留部分解密数据，显式擦除
+                if (!decrypted)
+                {
+                    CryptographicOperations.ZeroMemory(plaintext);
+                }
             }
         }
 

@@ -11,13 +11,29 @@ namespace LocalPasswordVault.Services
         public static byte[] Protect(string plainText)
         {
             var bytes = Encoding.UTF8.GetBytes(plainText ?? string.Empty);
-            return ProtectedData.Protect(bytes, null, DataProtectionScope.CurrentUser);
+            try
+            {
+                return ProtectedData.Protect(bytes, null, DataProtectionScope.CurrentUser);
+            }
+            finally
+            {
+                // 编码后的明文副本用完即擦除，避免托管堆上多留一份密码
+                CryptographicOperations.ZeroMemory(bytes);
+            }
         }
 
         public static string Unprotect(byte[] cipher)
         {
             var bytes = ProtectedData.Unprotect(cipher, null, DataProtectionScope.CurrentUser);
-            return Encoding.UTF8.GetString(bytes);
+            try
+            {
+                return Encoding.UTF8.GetString(bytes);
+            }
+            finally
+            {
+                // 托管字符串无法可靠擦除，但至少擦除解密得到的 byte[]
+                CryptographicOperations.ZeroMemory(bytes);
+            }
         }
     }
 }

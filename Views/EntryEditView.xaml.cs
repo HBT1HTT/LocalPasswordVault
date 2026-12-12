@@ -10,6 +10,7 @@ namespace LocalPasswordVault.Views
     {
         private readonly EntryStore _store;
         private readonly EntryDetail? _existing;
+        private bool _passwordVisible;
 
         public event EventHandler<long>? Saved;
         public event EventHandler? Cancelled;
@@ -25,7 +26,7 @@ namespace LocalPasswordVault.Views
             {
                 NameBox.Text = existing.Name;
                 UsernameBox.Text = existing.Username;
-                PasswordBox.Text = existing.Password;
+                PasswordInput.Password = existing.Password;
                 ExtraBox.Text = existing.Extra;
             }
         }
@@ -56,12 +57,12 @@ namespace LocalPasswordVault.Views
                 long id;
                 if (_existing is null)
                 {
-                    id = _store.Create(name, UsernameBox.Text, PasswordBox.Text, ExtraBox.Text);
+                    id = _store.Create(name, UsernameBox.Text, CurrentPassword, ExtraBox.Text);
                     Log.Info("新建条目成功");
                 }
                 else
                 {
-                    _store.Update(_existing.Id, name, UsernameBox.Text, PasswordBox.Text, ExtraBox.Text);
+                    _store.Update(_existing.Id, name, UsernameBox.Text, CurrentPassword, ExtraBox.Text);
                     id = _existing.Id;
                     Log.Info("更新条目成功");
                 }
@@ -84,11 +85,43 @@ namespace LocalPasswordVault.Views
         /// <summary>闲置自动锁定时调用：清空输入框中的明文内容。</summary>
         public void ClearSensitiveState() => ClearInputs();
 
+        /// <summary>当前有效的密码文本：可见态读 TextBox，遮挡态读 PasswordBox。</summary>
+        private string CurrentPassword => _passwordVisible ? PasswordVisible.Text : PasswordInput.Password;
+
+        private void TogglePasswordButton_Click(object sender, RoutedEventArgs e)
+        {
+            _passwordVisible = !_passwordVisible;
+            ErrorText.Visibility = Visibility.Collapsed;
+
+            if (_passwordVisible)
+            {
+                PasswordVisible.Text = PasswordInput.Password;
+                PasswordInput.Visibility = Visibility.Collapsed;
+                PasswordVisible.Visibility = Visibility.Visible;
+                TogglePasswordButton.Content = "隐藏";
+                PasswordVisible.Focus();
+                PasswordVisible.CaretIndex = PasswordVisible.Text.Length;
+            }
+            else
+            {
+                PasswordInput.Password = PasswordVisible.Text;
+                PasswordVisible.Text = string.Empty;
+                PasswordVisible.Visibility = Visibility.Collapsed;
+                PasswordInput.Visibility = Visibility.Visible;
+                TogglePasswordButton.Content = "显示";
+            }
+        }
+
         private void ClearInputs()
         {
             NameBox.Text = string.Empty;
             UsernameBox.Text = string.Empty;
-            PasswordBox.Text = string.Empty;
+            PasswordInput.Password = string.Empty;
+            PasswordVisible.Text = string.Empty;
+            PasswordVisible.Visibility = Visibility.Collapsed;
+            PasswordInput.Visibility = Visibility.Visible;
+            TogglePasswordButton.Content = "显示";
+            _passwordVisible = false;
             ExtraBox.Text = string.Empty;
         }
 

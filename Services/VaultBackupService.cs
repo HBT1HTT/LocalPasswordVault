@@ -18,6 +18,9 @@ namespace LocalPasswordVault.Services
         /// <summary>备份载荷内的结构版本。升级数据结构时递增。</summary>
         public const int CurrentSchemaVersion = 1;
 
+        /// <summary>可接受的最低结构版本，防止把伪造/损坏的版本号当成“旧版兼容导入”。</summary>
+        public const int MinSupportedSchemaVersion = 1;
+
         private const string AppName = "LocalPasswordVault";
 
         private readonly EntryStore _store;
@@ -104,9 +107,19 @@ namespace LocalPasswordVault.Services
                         $"该备份由更新版本的程序创建（数据库结构版本 {payload.SchemaVersion}），当前程序仅支持 {CurrentSchemaVersion}，请升级程序后再导入。");
                 }
 
-                if (payload.App is null || payload.App.Length == 0)
+                if (payload.SchemaVersion < MinSupportedSchemaVersion)
                 {
-                    throw new BackupFormatException("备份文件内容无效，可能已损坏。");
+                    throw new BackupFormatException("备份文件的结构版本无效，文件可能已损坏。");
+                }
+
+                if (!string.Equals(payload.App, AppName, StringComparison.Ordinal))
+                {
+                    throw new BackupFormatException("所选文件不是本地密码库的加密备份。");
+                }
+
+                if (payload.Entries.Any(entry => entry is null))
+                {
+                    throw new BackupFormatException("备份文件包含无效条目，文件可能已损坏。");
                 }
 
                 Log.Info($"导入校验通过（结构版本：{payload.SchemaVersion}，条目数：{payload.Entries.Count}）");
@@ -155,6 +168,11 @@ namespace LocalPasswordVault.Services
                     tempStore.Initialize();
                     foreach (var entry in payload.Entries!)
                     {
+                        if (entry is null)
+                        {
+                            throw new BackupException("导入失败：备份文件包含无效条目，原数据库未修改。");
+                        }
+
                         var name = string.IsNullOrWhiteSpace(entry.Name) ? "未命名" : entry.Name!.Trim();
                         tempStore.Create(name, entry.Username ?? string.Empty, entry.Password ?? string.Empty, entry.Extra ?? string.Empty);
                     }
@@ -185,12 +203,17 @@ namespace LocalPasswordVault.Services
                 }
                 catch (Exception ex)
                 {
-                    var restored = TryRestore(backupPath, databasePath);
+                    // 先判断目标文件是否仍与导入前的备份一致：一致说明覆盖根本没发生，
+                    // 此时不应报告“自动恢复失败”制造数据已损坏的错觉。
+                    var intact = SameContent(backupPath, databasePath);
+                    var restored = intact || TryRestore(backupPath, databasePath);
                     Log.Info("导入失败：无法覆盖数据库");
                     throw new BackupException(
-                        restored
-                            ? "导入失败：无法覆盖数据库，已自动从备份恢复原数据库。"
-                            : $"导入失败：无法覆盖数据库，且自动恢复失败。原数据库备份位于：{backupPath}",
+                        intact
+                            ? "导入失败：无法覆盖数据库，原数据库未被修改。"
+                            : restored
+                                ? "导入失败：无法覆盖数据库，已自动从备份恢复原数据库。"
+                                : $"导入失败：无法覆盖数据库，且自动恢复失败。原数据库备份位于：{backupPath}",
                         ex);
                 }
 
@@ -262,6 +285,25 @@ namespace LocalPasswordVault.Services
             }
         }
 
+        /// <summary>比较导入前备份与目标数据库内容是否一致，用于准确判断覆盖是否发生过。</summary>
+        private static bool SameContent(string? backupPath, string databasePath)
+        {
+            if (string.IsNullOrEmpty(backupPath) || !File.Exists(backupPath) || !File.Exists(databasePath))
+            {
+                return false;
+            }
+
+            try
+            {
+                return SHA256.HashData(File.ReadAllBytes(backupPath))
+                    .SequenceEqual(SHA256.HashData(File.ReadAllBytes(databasePath)));
+            }
+            catch
+            {
+                return false;
+            }
+        }
+
         private static bool TryRestore(string? backupPath, string databasePath)
         {
             if (string.IsNullOrEmpty(backupPath) || !File.Exists(backupPath))
@@ -269,14 +311,40 @@ namespace LocalPasswordVault.Services
                 return false;
             }
 
+            var directory = Path.GetDirectoryName(databasePath) ?? string.Empty;
+            var tempPath = Path.Combine(directory, $"passwords.restore-{Guid.NewGuid():N}.tmp");
             try
             {
-                File.Copy(backupPath, databasePath, true);
+                // 先写到同目录临时文件，再原子替换；避免恢复中途失败把目标文件写成半份数据
+                File.Copy(backupPath, tempPath, false);
+                try
+                {
+                    File.Replace(tempPath, databasePath, null);
+                }
+                catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException || ex is PlatformNotSupportedException)
+                {
+                    File.Move(tempPath, databasePath, true);
+                }
+
                 return true;
             }
             catch
             {
                 return false;
+            }
+            finally
+            {
+                try
+                {
+                    if (File.Exists(tempPath))
+                    {
+                        File.Delete(tempPath);
+                    }
+                }
+                catch
+                {
+                    // 临时文件清理失败不影响恢复结果
+                }
             }
         }
     }

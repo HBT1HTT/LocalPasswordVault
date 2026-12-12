@@ -36,7 +36,26 @@
 
                     <StackPanel Margin="0,16,0,0">
                         <TextBlock Text="密码" Style="{StaticResource FieldLabel}" />
-                        <TextBox x:Name="PasswordBox" Style="{StaticResource FieldTextBox}" FontFamily="Consolas" />
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <PasswordBox x:Name="PasswordInput"
+                                         Grid.Column="0"
+                                         Style="{StaticResource FieldPasswordBox}"
+                                         FontFamily="Consolas" />
+                            <TextBox x:Name="PasswordVisible"
+                                     Grid.Column="0"
+                                     Style="{StaticResource FieldTextBox}"
+                                     FontFamily="Consolas"
+                                     Visibility="Collapsed" />
+                            <Button x:Name="TogglePasswordButton"
+                                    Grid.Column="1"
+                                    Content="显示"
+                                    Style="{StaticResource LinkButton}"
+                                    Click="TogglePasswordButton_Click" />
+                        </Grid>
                     </StackPanel>
 
                     <StackPanel Margin="0,16,0,0">

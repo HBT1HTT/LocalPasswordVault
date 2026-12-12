@@ -185,6 +185,9 @@ namespace LocalPasswordVault
             LockNow(autoVerify: true);
         }
 
+        /// <summary>界面线程发生未处理异常时调用：立即清空敏感内容并回到锁定页，不自动弹验证窗口。</summary>
+        public void LockAfterUnexpectedError() => LockNow(autoVerify: false);
+
         private void LockNow(bool autoVerify)
         {
             _unlocked = false;
@@ -198,7 +201,7 @@ namespace LocalPasswordVault
 
             if (!autoVerify)
             {
-                Log.Info("闲置锁定：已清空敏感内容，解锁页等待用户点击验证身份（不自动调用 Windows Hello）");
+                Log.Info("已清空敏感内容，解锁页等待用户点击验证身份（不自动调用 Windows Hello）");
             }
         }
 

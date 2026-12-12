@@ -114,9 +114,9 @@ namespace LocalPasswordVault.Services
                 }
 
                 name = reader.GetString(0);
-                usernameCipher = (byte[])reader.GetValue(1);
-                passwordCipher = (byte[])reader.GetValue(2);
-                extraCipher = (byte[])reader.GetValue(3);
+                usernameCipher = ReadCipher(reader, 1);
+                passwordCipher = ReadCipher(reader, 2);
+                extraCipher = ReadCipher(reader, 3);
             }
             catch (Exception ex) when (IsStorageFailure(ex))
             {
@@ -340,6 +340,20 @@ namespace LocalPasswordVault.Services
             var connection = new SqliteConnection($"Data Source={_databasePath};Mode=ReadWriteCreate;Pooling=False");
             connection.Open();
             return connection;
+        }
+
+        /// <summary>
+        /// 读取 DPAPI 密文列。列被外部改成 NULL / 文本 / 空 BLOB 时会抛出
+        /// InvalidCastException，导致界面层未处理异常；这里统一转成友好提示。
+        /// </summary>
+        private static byte[] ReadCipher(SqliteDataReader reader, int ordinal)
+        {
+            if (reader.IsDBNull(ordinal) || reader.GetValue(ordinal) is not byte[] bytes || bytes.Length == 0)
+            {
+                throw new StorageException("无法读取该条目，数据库文件可能已损坏。");
+            }
+
+            return bytes;
         }
 
         private static bool IsStorageFailure(Exception ex) =>

@@ -14,6 +14,7 @@ namespace LocalPasswordVault.Services
         private readonly Mutex _mutex;
         private readonly string _pipeName;
         private volatile bool _listening;
+        private NamedPipeServerStream? _server;
 
         private SingleInstanceGuard(Mutex mutex, string pipeName)
         {
@@ -25,15 +26,31 @@ namespace LocalPasswordVault.Services
         public static SingleInstanceGuard? TryAcquire()
         {
             var sid = CurrentUserSid();
-            var mutexName = $@"Global\LocalPasswordVault_{sid}";
-            var mutex = new Mutex(true, mutexName, out var createdNew);
-            if (!createdNew)
+            var pipeName = $@"LocalPasswordVault.Activate.{sid}";
+
+            // 正常情况下用 Global\ 命名空间跨会话去重；若同名对象被其他主体以严格 DACL 创建，
+            // 打开会抛 UnauthorizedAccessException，此时回落到本会话的 Local\ 命名空间，
+            // 至少保证同一会话内不会重复打开，而不是让程序在启动时崩溃。
+            foreach (var prefix in new[] { "Global", "Local" })
             {
-                mutex.Dispose();
-                return null;
+                try
+                {
+                    var mutex = new Mutex(true, $@"{prefix}\LocalPasswordVault_{sid}", out var createdNew);
+                    if (!createdNew)
+                    {
+                        mutex.Dispose();
+                        return null;
+                    }
+
+                    return new SingleInstanceGuard(mutex, pipeName);
+                }
+                catch (UnauthorizedAccessException)
+                {
+                    Log.Info("全局单实例互斥体不可用，回落到会话命名空间");
+                }
             }
 
-            return new SingleInstanceGuard(mutex, $@"LocalPasswordVault.Activate.{sid}");
+            return null;
         }
 
         /// <summary>通知已运行的实例把窗口切到前台。连接失败返回 false。</summary>
@@ -53,7 +70,7 @@ namespace LocalPasswordVault.Services
             }
         }
 
-        /// <summary>在后台线程监听激活请求；收到请求后在 UI 线程调用回调。</summary>
+        /// <summary>在后台线程监听激活请求；回调在监听线程执行，调用方需自行切回 UI 线程。</summary>
         public void StartActivationListener(Action onActivate)
         {
             if (_listening)
@@ -69,7 +86,13 @@ namespace LocalPasswordVault.Services
                     try
                     {
                         using var server = new NamedPipeServerStream(_pipeName, PipeDirection.In, 1);
+                        _server = server;
                         server.WaitForConnection();
+                        if (!_listening)
+                        {
+                            break;
+                        }
+
                         // 收到任意连接即视为“请把窗口切到前台”
                         onActivate();
                     }
@@ -77,6 +100,10 @@ namespace LocalPasswordVault.Services
                     {
                         Log.Error("单实例激活监听异常", ex);
                         Thread.Sleep(300);
+                    }
+                    finally
+                    {
+                        _server = null;
                     }
                 }
             })
@@ -90,6 +117,16 @@ namespace LocalPasswordVault.Services
         public void Dispose()
         {
             _listening = false;
+            // 关闭监听中的管道，让阻塞在 WaitForConnection 的后台线程退出
+            try
+            {
+                _server?.Dispose();
+            }
+            catch
+            {
+                // 关闭失败不影响退出
+            }
+
             _mutex.Dispose();
         }
 

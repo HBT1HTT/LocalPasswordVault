@@ -264,20 +264,33 @@ namespace LocalPasswordVault.Views
                     return;
                 }
 
+                var targetPath = saveDialog.FileName;
+                var targetDirectory = Path.GetDirectoryName(targetPath) ?? string.Empty;
+                var tempPath = Path.Combine(targetDirectory, $".lpv-export-{Guid.NewGuid():N}.tmp");
                 try
                 {
-                    File.WriteAllBytes(saveDialog.FileName, encrypted);
+                    // 先写同目录临时文件，再原子替换；写入中途失败不会破坏已有的 .vault 备份
+                    File.WriteAllBytes(tempPath, encrypted);
+                    try
+                    {
+                        File.Replace(tempPath, targetPath, null);
+                    }
+                    catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException || ex is PlatformNotSupportedException)
+                    {
+                        File.Move(tempPath, targetPath, true);
+                    }
+
                     StatusText.Text = "导出成功。";
                     MessageBox.Show(
                         this,
-                        $"加密备份已保存到：\n{saveDialog.FileName}",
+                        $"加密备份已保存到：\n{targetPath}",
                         "导出成功",
                         MessageBoxButton.OK,
                         MessageBoxImage.Information);
                 }
-                catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
+                catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException || ex is ArgumentException)
                 {
-                    Log.Info("导出加密备份失败：无法写入所选位置");
+                    Log.Error("导出加密备份失败：无法写入所选位置", ex);
                     StatusText.Text = "导出失败：无法写入所选位置。";
                     MessageBox.Show(
                         this,
@@ -285,6 +298,20 @@ namespace LocalPasswordVault.Views
                         "导出失败",
                         MessageBoxButton.OK,
                         MessageBoxImage.Error);
+                }
+                finally
+                {
+                    try
+                    {
+                        if (File.Exists(tempPath))
+                        {
+                            File.Delete(tempPath);
+                        }
+                    }
+                    catch
+                    {
+                        // 临时文件清理失败不影响导出结果
+                    }
                 }
             }
             finally
